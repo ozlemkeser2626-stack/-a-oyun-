@@ -1,0 +1,678 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Zaman Tüneli: Tarih Savunması</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Tone.js (Ses efektleri için) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;800&family=Orbitron:wght@500;700;900&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background: radial-gradient(circle at top, #1e1b4b 0%, #060913 100%);
+            color: #f8fafc;
+            touch-action: manipulation;
+            overflow: hidden;
+            user-select: none;
+        }
+        .font-history { font-family: 'Cinzel', serif; }
+        .font-arcade { font-family: 'Orbitron', sans-serif; }
+
+        /* Zaman Tüneli Arka Plan Izgarası */
+        .tunnel-bg {
+            background-image: 
+                linear-gradient(to right, rgba(56, 189, 248, 0.07) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(56, 189, 248, 0.07) 1px, transparent 1px);
+            background-size: 32px 32px;
+        }
+
+        /* Düşen Olay Kartı Animasyonu */
+        @keyframes pulseGlow {
+            0%, 100% { box-shadow: 0 0 15px rgba(245, 158, 11, 0.4), inset 0 0 10px rgba(245, 158, 11, 0.2); }
+            50% { box-shadow: 0 0 25px rgba(245, 158, 11, 0.7), inset 0 0 15px rgba(245, 158, 11, 0.3); }
+        }
+        .event-card {
+            animation: pulseGlow 2s infinite;
+            transition: transform 0.1s ease-out;
+        }
+
+        /* Ekran Sarsıntısı (Yanlış Cevap veya Hasar) */
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            20%, 60% { transform: translateX(-6px); }
+            40%, 80% { transform: translateX(6px); }
+        }
+        .shake-anim {
+            animation: shake 0.35s ease-in-out;
+        }
+
+        /* Portal Buton Efektleri */
+        .portal-btn {
+            transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .portal-btn:active {
+            transform: scale(0.94);
+        }
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col items-center justify-between p-2 sm:p-4">
+
+    <!-- Üst Gösterge Paneli (HUD) -->
+    <header class="w-full max-w-3xl flex flex-wrap justify-between items-center bg-slate-900/80 border border-slate-700/80 backdrop-blur-md rounded-2xl px-4 py-2.5 shadow-xl z-20">
+        <div class="flex items-center gap-2">
+            <span class="text-2xl">⏳</span>
+            <div>
+                <h1 class="text-sm sm:text-lg font-black font-history text-amber-400 tracking-wide leading-none">ZAMAN TÜNELİ</h1>
+                <span class="text-[10px] text-slate-400 hidden sm:inline">Olayları doğru çağa yönlendir!</span>
+            </div>
+        </div>
+
+        <!-- Canlar, Kombo ve Skor -->
+        <div class="flex items-center gap-3 sm:gap-6">
+            <!-- Zaman Kristalleri (Can) -->
+            <div class="flex flex-col items-center">
+                <span class="text-[9px] text-slate-400 uppercase font-bold">Zaman Enerjisi</span>
+                <div id="livesContainer" class="flex gap-1 text-sm sm:text-base mt-0.5">
+                    <span>💎</span><span>💎</span><span>💎</span>
+                </div>
+            </div>
+
+            <!-- Kombo Göstergesi -->
+            <div class="flex flex-col items-center">
+                <span class="text-[9px] text-slate-400 uppercase font-bold">Seri</span>
+                <div id="comboDisplay" class="text-sm sm:text-base font-arcade font-bold text-sky-400">x1</div>
+            </div>
+
+            <!-- Puan -->
+            <div class="flex flex-col items-end">
+                <span class="text-[9px] text-slate-400 uppercase font-bold">Puan</span>
+                <div id="scoreDisplay" class="text-base sm:text-xl font-arcade font-black text-emerald-400">0</div>
+            </div>
+
+            <!-- Mikrofon (Sesli Komut) Butonu -->
+            <button id="micToggle" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-sm transition" title="Sesli Komut (Mikrofon) Aç/Kapat">
+                🎤
+            </button>
+
+            <!-- Kamera Aç/Kapat Butonu -->
+            <button id="cameraToggle" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-sm transition" title="Kamerayı Aç/Kapat">
+                📷
+            </button>
+
+            <!-- Ses Butonu -->
+            <button id="soundToggle" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-sm transition" title="Sesi Aç/Kapat">
+                🔊
+            </button>
+        </div>
+    </header>
+
+    <!-- Ana Oyun Alanı (Zaman Tüneli) -->
+    <main id="arena" class="relative w-full max-w-3xl flex-1 my-2 sm:my-3 bg-slate-950/90 tunnel-bg border-2 border-slate-800 rounded-2xl overflow-hidden shadow-2xl flex flex-col justify-between">
+        
+        <!-- Sesli Komut Dinleme Göstergesi -->
+        <div id="voiceStatusBox" class="hidden absolute top-3 left-3 z-30 bg-slate-900/90 border border-emerald-500/60 px-3 py-1.5 rounded-xl flex items-center gap-2 shadow-lg">
+            <span class="w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping"></span>
+            <span id="voiceTranscript" class="text-[11px] font-semibold text-emerald-300">Dinleniyor: "İlk Çağ" deyin...</span>
+        </div>
+
+        <!-- Canlı Kamera Önizleme Kutusu (Kamera açıldığında görünür) -->
+        <div id="cameraBox" class="hidden absolute top-3 right-3 z-30 w-28 h-20 sm:w-36 sm:h-24 rounded-xl overflow-hidden border-2 border-amber-400/70 shadow-lg bg-black">
+            <video id="webcamVideo" autoplay playsinline muted class="w-full h-full object-cover scale-x-[-1]"></video>
+            <div class="absolute bottom-0 inset-x-0 bg-black/60 text-[9px] text-center text-amber-300 font-semibold py-0.5">
+                El Salla / Hareket Et
+            </div>
+        </div>
+
+        <!-- Üst Portal Giriş Işığı -->
+        <div class="w-full h-2 bg-gradient-to-r from-transparent via-amber-500/50 to-transparent"></div>
+
+        <!-- Bilgilendirme / Geri Bildirim Balonu -->
+        <div id="toastBanner" class="pointer-events-none opacity-0 transition-opacity duration-300 absolute top-4 left-1/2 -translate-x-1/2 z-30 w-11/12 max-w-md bg-slate-900/95 border border-slate-700 px-4 py-2 rounded-xl text-center shadow-lg">
+            <p id="toastText" class="text-xs sm:text-sm font-semibold text-white"></p>
+        </div>
+
+        <!-- Düşen Tarihi Olay Kartının Hareket Alanı -->
+        <div id="dropZone" class="relative w-full h-full">
+            <!-- Aktif Olay Kartı JS ile buraya konumlandırılacak -->
+            <div id="activeCard" class="hidden absolute left-1/2 -translate-x-1/2 w-11/12 max-w-sm bg-gradient-to-b from-slate-800 to-slate-900 border-2 border-amber-400/80 rounded-2xl p-3 sm:p-4 text-center z-10 event-card">
+                <div class="flex justify-between items-center mb-1">
+                    <span class="text-[10px] font-arcade uppercase tracking-widest text-amber-400/90 bg-amber-500/10 px-2 py-0.5 rounded-full border border-amber-500/30">
+                        Tarihi Gelişme
+                    </span>
+                    <span id="cardDifficulty" class="text-[10px] text-slate-400 font-semibold">Seviye 1</span>
+                </div>
+                <h2 id="eventTitle" class="text-sm sm:text-lg font-bold text-white leading-snug my-1">
+                    Yazının İcadı (Çivi Yazısı)
+                </h2>
+                <p id="eventHint" class="text-[11px] sm:text-xs text-slate-300 italic">
+                    Sümerler tarafından Mezopotamya'da bulundu.
+                </p>
+                <!-- İlerleme / Tehlike Çubuğu -->
+                <div class="w-full bg-slate-950 h-1.5 rounded-full mt-2.5 overflow-hidden">
+                    <div id="dangerBar" class="bg-gradient-to-r from-emerald-400 via-amber-400 to-rose-500 h-full w-0"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Alt Tehlike Çizgisi (Zaman Kırılması Sınırı) -->
+        <div class="w-full h-3 bg-gradient-to-t from-rose-600/40 to-transparent border-b-2 border-rose-500/70 flex items-center justify-center">
+            <span class="text-[9px] font-arcade tracking-widest text-rose-400/80 uppercase -mt-4 bg-slate-950 px-2 rounded">
+                ⚠ Zaman Kırılması Sınırı ⚠
+            </span>
+        </div>
+
+        <!-- Başlangıç & Oyun Sonu Ekranı (Overlay) -->
+        <div id="screenOverlay" class="absolute inset-0 bg-slate-950/90 backdrop-blur-md z-40 flex flex-col items-center justify-center p-6 text-center">
+            <div class="w-16 h-16 rounded-2xl bg-amber-500/10 border border-amber-500/40 flex items-center justify-center text-4xl mb-3 shadow-lg shadow-amber-500/20">
+                🧭
+            </div>
+            <h2 id="overlayHeading" class="text-2xl sm:text-3xl font-black font-history text-amber-400 mb-2">
+                ZAMAN TÜNELİ SAVUNMASI
+            </h2>
+            <p id="overlaySubtext" class="text-xs sm:text-sm text-slate-300 max-w-md mb-6 leading-relaxed">
+                Zaman tünelinden sızan tarihi olaylar aşağıdaki sınır çizgisine çarpmadan önce, hangi <strong class="text-amber-300">Tarihi Çağa</strong> ait olduklarını seçerek onları doğru zaman dilimine gönder!
+            </p>
+
+            <!-- Oyun Sonu İstatistik Kutusu -->
+            <div id="endStats" class="hidden grid grid-cols-2 gap-3 w-full max-w-xs mb-6">
+                <div class="bg-slate-900 border border-slate-700 p-3 rounded-xl">
+                    <span class="text-[10px] text-slate-400 uppercase block">Toplam Puan</span>
+                    <span id="finalScoreVal" class="text-2xl font-arcade font-bold text-emerald-400">0</span>
+                </div>
+                <div class="bg-slate-900 border border-slate-700 p-3 rounded-xl">
+                    <span class="text-[10px] text-slate-400 uppercase block">Doğru Olay</span>
+                    <span id="finalCorrectVal" class="text-2xl font-arcade font-bold text-sky-400">0</span>
+                </div>
+            </div>
+
+            <button id="playButton" class="px-8 py-3.5 bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-slate-950 font-black font-arcade text-sm sm:text-base rounded-xl shadow-lg shadow-amber-500/30 transition transform hover:scale-105 active:scale-95">
+                SAVUNMAYI BAŞLAT
+            </button>
+        </div>
+    </main>
+
+    <!-- Alt Portal Butonları (4 Tarihi Çağ) -->
+    <footer class="w-full max-w-3xl grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 z-20">
+        <button data-era="İlk Çağ" class="portal-btn group bg-gradient-to-b from-amber-900/40 to-slate-900 hover:from-amber-800/60 border-2 border-amber-500/50 hover:border-amber-400 rounded-xl p-2.5 sm:p-3 flex flex-col items-center justify-center shadow-lg">
+            <span class="text-lg sm:text-xl mb-0.5 group-hover:scale-110 transition">🏛️</span>
+            <span class="font-history font-bold text-xs sm:text-sm text-amber-300">İLK ÇAĞ</span>
+            <span class="text-[9px] sm:text-[10px] text-slate-400">MÖ 3200 - MS 375</span>
+        </button>
+
+        <button data-era="Orta Çağ" class="portal-btn group bg-gradient-to-b from-emerald-900/40 to-slate-900 hover:from-emerald-800/60 border-2 border-emerald-500/50 hover:border-emerald-400 rounded-xl p-2.5 sm:p-3 flex flex-col items-center justify-center shadow-lg">
+            <span class="text-lg sm:text-xl mb-0.5 group-hover:scale-110 transition">⚔️</span>
+            <span class="font-history font-bold text-xs sm:text-sm text-emerald-300">ORTA ÇAĞ</span>
+            <span class="text-[9px] sm:text-[10px] text-slate-400">375 - 1453</span>
+        </button>
+
+        <button data-era="Yeni Çağ" class="portal-btn group bg-gradient-to-b from-sky-900/40 to-slate-900 hover:from-sky-800/60 border-2 border-sky-500/50 hover:border-sky-400 rounded-xl p-2.5 sm:p-3 flex flex-col items-center justify-center shadow-lg">
+            <span class="text-lg sm:text-xl mb-0.5 group-hover:scale-110 transition">🧭</span>
+            <span class="font-history font-bold text-xs sm:text-sm text-sky-300">YENİ ÇAĞ</span>
+            <span class="text-[9px] sm:text-[10px] text-slate-400">1453 - 1789</span>
+        </button>
+
+        <button data-era="Yakın Çağ" class="portal-btn group bg-gradient-to-b from-purple-900/40 to-slate-900 hover:from-purple-800/60 border-2 border-purple-500/50 hover:border-purple-400 rounded-xl p-2.5 sm:p-3 flex flex-col items-center justify-center shadow-lg">
+            <span class="text-lg sm:text-xl mb-0.5 group-hover:scale-110 transition">🚂</span>
+            <span class="font-history font-bold text-xs sm:text-sm text-purple-300">YAKIN ÇAĞ</span>
+            <span class="text-[9px] sm:text-[10px] text-slate-400">1789 - Günümüz</span>
+        </button>
+    </footer>
+
+    <script>
+        // --- TARİHİ OLAYLAR VERİTABANI ---
+        const HISTORICAL_EVENTS = [
+            // İlk Çağ (MÖ 3200 - MS 375)
+            { title: "Çivi Yazısının İcadı", hint: "Sümerler tarafından Mezopotamya'da bulundu.", era: "İlk Çağ", year: "MÖ 3200" },
+            { title: "Kadeş Antlaşması", hint: "Hititler ve Mısırlılar arasında imzalanan ilk yazılı antlaşma.", era: "İlk Çağ", year: "MÖ 1280" },
+            { title: "Paranın İcadı", hint: "Lidyalılar ticarette takas usulüne son verdi.", era: "İlk Çağ", year: "MÖ 7. yy" },
+            { title: "Hammurabi Kanunları", hint: "Babil Kralı tarafından hazırlanan sert kısas yasaları.", era: "İlk Çağ", year: "MÖ 1750" },
+            { title: "Asya Hun Devleti'nin Kuruluşu", hint: "Bilinen ilk teşkilatlı Türk devleti.", era: "İlk Çağ", year: "MÖ 220" },
+            { title: "Hristiyanlığın Serbest Bırakılması", hint: "Roma İmparatorluğu'nda Milano Fermanı ilan edildi.", era: "İlk Çağ", year: "MS 313" },
+            { title: "Kavimler Göçü", hint: "Roma İmparatorluğu'nun ikiye ayrılmasına yol açan büyük göç.", era: "İlk Çağ", year: "MS 375" },
+
+            // Orta Çağ (375 - 1453)
+            { title: "İslamiyet'in Doğuşu", hint: "Hz. Muhammed'e ilk vahyin gelmesiyle başlayan süreç.", era: "Orta Çağ", year: "610" },
+            { title: "Talas Savaşı", hint: "Türklerin kitleler halinde İslamiyet'i kabul etmeye başladığı savaş.", era: "Orta Çağ", year: "751" },
+            { title: "Malazgirt Meydan Muharebesi", hint: "Sultan Alparslan'ın Anadolu'nun kapılarını Türklere açtığı zafer.", era: "Orta Çağ", year: "1071" },
+            { title: "Magna Carta'nın İlanı", hint: "İngiltere'de kralın yetkilerini kısıtlayan ilk belge.", era: "Orta Çağ", year: "1215" },
+            { title: "Osmanlı Beyliği'nin Kuruluşu", hint: "Osman Gazi tarafından Söğüt ve Domaniç çevresinde kuruldu.", era: "Orta Çağ", year: "1299" },
+            { title: "Yüzyıl Savaşları", hint: "İngiltere ve Fransa arasında uzun süren taht ve toprak mücadelesi.", era: "Orta Çağ", year: "1337" },
+            { title: "Ankara Savaşı", hint: "Yıldırım Bayezid ile Timur arasında gerçekleşen ve Fetret Devri'ni başlatan savaş.", era: "Orta Çağ", year: "1402" },
+
+            // Yeni Çağ (1453 - 1789)
+            { title: "İstanbul'un Fethi", hint: "Fatih Sultan Mehmet'in Bizans İmparatorluğu'na son vermesi.", era: "Yeni Çağ", year: "1453" },
+            { title: "Coğrafi Keşifler", hint: "Avrupalı denizcilerin yeni kıtalar ve ticaret yolları bulması.", era: "Yeni Çağ", year: "15. yy Sonu" },
+            { title: "Rönesans Hareketleri", hint: "İtalya'da başlayan bilim, sanat ve edebiyatta yeniden doğuş.", era: "Yeni Çağ", year: "15-16. yy" },
+            { title: "Reform Hareketleri", hint: "Martin Luther öncülüğünde Katolik Kilisesi'nde yapılan düzenlemeler.", era: "Yeni Çağ", year: "1517" },
+            { title: "Mohaç Meydan Muharebesi", hint: "Kanuni Sultan Süleyman'ın 2 saatte kazandığı tarihi zafer.", era: "Yeni Çağ", year: "1526" },
+            { title: "Preveze Deniz Zaferi", hint: "Barbaros Hayreddin Paşa'nın Akdeniz'i Türk gölü haline getirmesi.", era: "Yeni Çağ", year: "1538" },
+            { title: "Lale Devri'nin Başlaması", hint: "Pasarofça Antlaşması sonrası Osmanlı'da batılılaşma ve barış dönemi.", era: "Yeni Çağ", year: "1718" },
+
+            // Yakın Çağ (1789 - Günümüz)
+            { title: "Fransız İhtilali", hint: "Eşitlik, adalet ve milliyetçilik akımlarını dünyaya yayan halk ayaklanması.", era: "Yakın Çağ", year: "1789" },
+            { title: "Tanzimat Fermanı'nın İlanı", hint: "Osmanlı'da anayasal düzene geçişin ilk adımı sayılan ferman.", era: "Yakın Çağ", year: "1839" },
+            { title: "I. Dünya Savaşı'nın Başlaması", hint: "Sömürgecilik ve bloklaşma sonucu çıkan küresel savaş.", era: "Yakın Çağ", year: "1914" },
+            { title: "TBMM'nin Açılması", hint: "Milli iradenin Ankara'da resmen temsil edilmeye başlanması.", era: "Yakın Çağ", year: "1920" },
+            { title: "Cumhuriyet'in İlanı", hint: "Yeni Türk Devleti'nin yönetim şeklinin resmen belirlenmesi.", era: "Yakın Çağ", year: "1923" },
+            { title: "II. Dünya Savaşı", hint: "İnsanlık tarihinin en yıkıcı küresel çatışması.", era: "Yakın Çağ", year: "1939" },
+            { title: "Ay'a İlk İnsanlı İniş", hint: "Apollo 11 göreviyle uzay çağında atılan dev adım.", era: "Yakın Çağ", year: "1969" }
+        ];
+
+        // --- SES MOTORU (Tone.js) ---
+        let isMuted = false;
+        let synth = null;
+
+        function setupAudio() {
+            try {
+                if (!synth && typeof Tone !== 'undefined') {
+                    synth = new Tone.PolySynth(Tone.Synth, {
+                        oscillator: { type: "sine" },
+                        envelope: { attack: 0.01, decay: 0.15, sustain: 0.05, release: 0.3 }
+                    }).toDestination();
+                    synth.volume.value = -8;
+                }
+            } catch (e) {
+                console.warn("Ses motoru başlatılamadı, sessiz devam ediliyor.", e);
+            }
+        }
+
+        function playTone(type) {
+            if (isMuted || !synth) return;
+            try {
+                if (Tone.context.state !== 'running') Tone.start();
+                if (type === 'success') {
+                    synth.triggerAttackRelease(["C5", "E5", "G5"], "16n");
+                } else if (type === 'error') {
+                    synth.triggerAttackRelease(["F3", "E3"], "8n");
+                } else if (type === 'gameover') {
+                    synth.triggerAttackRelease(["D3", "C3", "A2"], "4n");
+                }
+            } catch (e) {}
+        }
+
+        // --- OYUN DURUMU DEĞİŞKENLERİ ---
+        let score = 0;
+        let lives = 3;
+        let combo = 1;
+        let correctTotal = 0;
+        let isPlaying = false;
+        let currentEvent = null;
+        let eventPool = [];
+
+        // Hareket / Fizik Değişkenleri
+        let cardY = 0;
+        let maxDropDistance = 0;
+        let fallSpeed = 45; // piksel / saniye
+        let lastFrameTime = 0;
+        let animFrameId = null;
+        let toastTimeout = null;
+
+        // DOM Elemanları
+        const arena = document.getElementById('arena');
+        const dropZone = document.getElementById('dropZone');
+        const activeCard = document.getElementById('activeCard');
+        const eventTitle = document.getElementById('eventTitle');
+        const eventHint = document.getElementById('eventHint');
+        const cardDifficulty = document.getElementById('cardDifficulty');
+        const dangerBar = document.getElementById('dangerBar');
+        const scoreDisplay = document.getElementById('scoreDisplay');
+        const comboDisplay = document.getElementById('comboDisplay');
+        const livesContainer = document.getElementById('livesContainer');
+        const screenOverlay = document.getElementById('screenOverlay');
+        const toastBanner = document.getElementById('toastBanner');
+        const toastText = document.getElementById('toastText');
+
+        // --- YARDIMCI FONKSİYONLAR ---
+        function showToast(message, isPositive) {
+            clearTimeout(toastTimeout);
+            toastText.innerText = message;
+            toastBanner.className = `pointer-events-none transition-opacity duration-300 absolute top-3 left-1/2 -translate-x-1/2 z-30 w-11/12 max-w-md px-4 py-2 rounded-xl text-center shadow-lg border ${
+                isPositive 
+                ? 'bg-emerald-950/95 border-emerald-500/60 text-emerald-300' 
+                : 'bg-rose-950/95 border-rose-500/60 text-rose-300'
+            }`;
+            toastBanner.style.opacity = '1';
+            toastTimeout = setTimeout(() => {
+                toastBanner.style.opacity = '0';
+            }, 1800);
+        }
+
+        function updateHUD() {
+            scoreDisplay.innerText = score;
+            comboDisplay.innerText = `x${combo}`;
+            
+            // Can ikonlarını güncelle
+            let heartsHTML = '';
+            for (let i = 0; i < 3; i++) {
+                heartsHTML += i < lives ? '<span>💎</span>' : '<span class="opacity-25 grayscale">💎</span>';
+            }
+            livesContainer.innerHTML = heartsHTML;
+        }
+
+        function triggerShake() {
+            arena.classList.remove('shake-anim');
+            void arena.offsetWidth; // Reflow tetikle
+            arena.classList.add('shake-anim');
+        }
+
+        // --- YENİ OLAY OLUŞTURMA ---
+        function spawnNextEvent() {
+            if (eventPool.length === 0) {
+                eventPool = [...HISTORICAL_EVENTS];
+            }
+            const randomIndex = Math.floor(Math.random() * eventPool.length);
+            currentEvent = eventPool.splice(randomIndex, 1)[0];
+
+            // Zorluk seviyesini hesapla
+            const levelNum = Math.floor(correctTotal / 4) + 1;
+            fallSpeed = Math.min(130, 40 + (levelNum - 1) * 10);
+
+            eventTitle.innerText = currentEvent.title;
+            eventHint.innerText = currentEvent.hint;
+            cardDifficulty.innerText = `Hız Seviyesi ${levelNum}`;
+
+            cardY = 12;
+            activeCard.style.top = `${cardY}px`;
+            activeCard.classList.remove('hidden');
+            dangerBar.style.width = '0%';
+        }
+
+        // --- OYUN DÖNGÜSÜ ---
+        function gameLoop(timestamp) {
+            if (!isPlaying) return;
+
+            if (!lastFrameTime) lastFrameTime = timestamp;
+            const dt = Math.min(0.1, (timestamp - lastFrameTime) / 1000);
+            lastFrameTime = timestamp;
+
+            // Konteyner yüksekliğini güvenli şekilde ölç (0 dönme ihtimaline karşı fallback)
+            const zoneHeight = dropZone.clientHeight || arena.clientHeight || 350;
+            const cardHeight = activeCard.offsetHeight || 95;
+            maxDropDistance = Math.max(120, zoneHeight - cardHeight - 12);
+
+            cardY += fallSpeed * dt;
+
+            // İlerleme yüzdesi
+            const progress = Math.min(100, Math.max(0, (cardY / maxDropDistance) * 100));
+            dangerBar.style.width = `${progress}%`;
+            activeCard.style.top = `${cardY}px`;
+
+            // Zaman kırılması sınırına çarptı mı?
+            if (cardY >= maxDropDistance) {
+                handleMissedEvent();
+            }
+
+            if (isPlaying) {
+                animFrameId = requestAnimationFrame(gameLoop);
+            }
+        }
+
+        // --- PORTAL SEÇİMİ VE KONTROL ---
+        function handlePortalClick(selectedEra) {
+            if (!isPlaying || !currentEvent) return;
+
+            if (selectedEra === currentEvent.era) {
+                // DOĞRU CEVAP
+                playTone('success');
+                const earned = 100 * combo;
+                score += earned;
+                correctTotal++;
+                combo = Math.min(5, combo + 1);
+                
+                showToast(`✔ Doğru! ${currentEvent.title} (${currentEvent.year}) • +${earned} Puan`, true);
+                updateHUD();
+                spawnNextEvent();
+            } else {
+                // YANLIŞ CEVAP
+                playTone('error');
+                triggerShake();
+                lives--;
+                combo = 1;
+                showToast(`✖ Yanlış Çağ! Doğrusu: ${currentEvent.era} (${currentEvent.year})`, false);
+                updateHUD();
+
+                if (lives <= 0) {
+                    endGame();
+                } else {
+                    spawnNextEvent();
+                }
+            }
+        }
+
+        function handleMissedEvent() {
+            playTone('error');
+            triggerShake();
+            lives--;
+            combo = 1;
+            showToast(`⏳ Süre Doldu! "${currentEvent.title}" → ${currentEvent.era}`, false);
+            updateHUD();
+
+            if (lives <= 0) {
+                endGame();
+            } else {
+                spawnNextEvent();
+            }
+        }
+
+        // --- OYUN BAŞLATMA VE BİTİRME ---
+        function startGame() {
+            try { setupAudio(); } catch (e) {}
+            
+            score = 0;
+            lives = 3;
+            combo = 1;
+            correctTotal = 0;
+            eventPool = [...HISTORICAL_EVENTS];
+            isPlaying = true;
+
+            updateHUD();
+            screenOverlay.classList.add('hidden');
+            document.getElementById('endStats').classList.add('hidden');
+
+            spawnNextEvent();
+            lastFrameTime = performance.now();
+            if (animFrameId) cancelAnimationFrame(animFrameId);
+            animFrameId = requestAnimationFrame(gameLoop);
+        }
+
+        function endGame() {
+            isPlaying = false;
+            playTone('gameover');
+            activeCard.classList.add('hidden');
+
+            document.getElementById('overlayHeading').innerText = "ZAMAN KIRILMASI!";
+            document.getElementById('overlaySubtext').innerText = "Zaman enerjin tükendi. Tarihin akışını korumak için tekrar dene!";
+            document.getElementById('finalScoreVal').innerText = score;
+            document.getElementById('finalCorrectVal').innerText = correctTotal;
+            document.getElementById('endStats').classList.remove('hidden');
+            document.getElementById('playButton').innerText = "TEKRAR OYNA";
+
+            screenOverlay.classList.remove('hidden');
+        }
+
+        // --- ETKİNLİK DİNLEYİCİLERİ ---
+        document.getElementById('playButton').addEventListener('click', startGame);
+
+        document.querySelectorAll('.portal-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const era = btn.getAttribute('data-era');
+                handlePortalClick(era);
+            });
+        });
+
+        // Klavye kısayolları (1, 2, 3, 4 tuşları ile hızlı seçim)
+        document.addEventListener('keydown', (e) => {
+            if (!isPlaying) return;
+            const eraMap = { '1': 'İlk Çağ', '2': 'Orta Çağ', '3': 'Yeni Çağ', '4': 'Yakın Çağ' };
+            if (eraMap[e.key]) {
+                handlePortalClick(eraMap[e.key]);
+            }
+        });
+
+        // Ses aç/kapat
+        document.getElementById('soundToggle').addEventListener('click', (e) => {
+            isMuted = !isMuted;
+            e.target.innerText = isMuted ? '🔇' : '🔊';
+        });
+
+        // --- KAMERA AÇMA VE HAREKET ALGILAMA SİSTEMİ ---
+        let cameraStream = null;
+        let motionInterval = null;
+        const cameraToggle = document.getElementById('cameraToggle');
+        const cameraBox = document.getElementById('cameraBox');
+        const webcamVideo = document.getElementById('webcamVideo');
+
+        cameraToggle.addEventListener('click', async () => {
+            if (cameraStream) {
+                // Kamerayı kapat
+                cameraStream.getTracks().forEach(track => track.stop());
+                cameraStream = null;
+                clearInterval(motionInterval);
+                cameraBox.classList.add('hidden');
+                cameraToggle.classList.remove('border-amber-400', 'bg-amber-500/20');
+                showToast("📷 Kamera kapatıldı.", true);
+                return;
+            }
+
+            try {
+                if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                    showToast("⚠ Tarayıcınız veya önizleme penceresi kamera erişimini desteklemiyor.", false);
+                    return;
+                }
+                cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
+                webcamVideo.srcObject = cameraStream;
+                cameraBox.classList.remove('hidden');
+                cameraToggle.classList.add('border-amber-400', 'bg-amber-500/20');
+                showToast("📷 Kamera açıldı! Ekrandaki 4 köşeye el sallayarak çağ seçebilirsin.", true);
+                startMotionDetection();
+            } catch (err) {
+                showToast("⚠ Kamera izni verilmedi veya cihazda kamera bulunamadı.", false);
+            }
+        });
+
+        // Basit Kamera Hareket (El Sallama) Algılama
+        function startMotionDetection() {
+            const offCanvas = document.createElement('canvas');
+            offCanvas.width = 64;
+            offCanvas.height = 48;
+            const offCtx = offCanvas.getContext('2d', { willReadFrequently: true });
+            let prevFrame = null;
+            let cooldown = false;
+
+            motionInterval = setInterval(() => {
+                if (!cameraStream || !isPlaying || cooldown) return;
+                offCtx.drawImage(webcamVideo, 0, 0, 64, 48);
+                const frame = offCtx.getImageData(0, 0, 64, 48).data;
+
+                if (prevFrame) {
+                    // 4 bölgeye göre hareket yoğunluğu (Sol Üst: İlk Çağ, Sağ Üst: Orta Çağ, Sol Alt: Yeni Çağ, Sağ Alt: Yakın Çağ)
+                    let zones = [0, 0, 0, 0];
+                    for (let y = 0; y < 48; y++) {
+                        for (let x = 0; x < 64; x++) {
+                            const i = (y * 64 + x) * 4;
+                            const diff = Math.abs(frame[i] - prevFrame[i]) + Math.abs(frame[i+1] - prevFrame[i+1]);
+                            if (diff > 70) {
+                                // Ayna görüntüsü olduğu için X eksenini ters alıyoruz
+                                const isRight = x < 32;
+                                const isBottom = y >= 24;
+                                const zoneIdx = (isBottom ? 2 : 0) + (isRight ? 1 : 0);
+                                zones[zoneIdx]++;
+                            }
+                        }
+                    }
+
+                    const maxMotion = Math.max(...zones);
+                    if (maxMotion > 110) {
+                        const bestZone = zones.indexOf(maxMotion);
+                        const eras = ['İlk Çağ', 'Orta Çağ', 'Yeni Çağ', 'Yakın Çağ'];
+                        cooldown = true;
+                        handlePortalClick(eras[bestZone]);
+                        setTimeout(() => { cooldown = false; }, 1100);
+                    }
+                }
+                prevFrame = new Uint8ClampedArray(frame);
+            }, 150);
+        }
+
+        // --- SESLİ KOMUT (KONUŞMA İLE ÇAĞ SEÇME) SİSTEMİ ---
+        let recognition = null;
+        let isVoiceActive = false;
+        const micToggle = document.getElementById('micToggle');
+        const voiceStatusBox = document.getElementById('voiceStatusBox');
+        const voiceTranscript = document.getElementById('voiceTranscript');
+
+        micToggle.addEventListener('click', () => {
+            const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+            if (!SpeechRecognition) {
+                showToast("⚠ Tarayıcınız sesli komut (Speech Recognition) özelliğini desteklemiyor.", false);
+                return;
+            }
+
+            if (isVoiceActive) {
+                isVoiceActive = false;
+                if (recognition) recognition.stop();
+                voiceStatusBox.classList.add('hidden');
+                micToggle.classList.remove('border-emerald-400', 'bg-emerald-500/20');
+                showToast("🎤 Sesli komut kapatıldı.", true);
+                return;
+            }
+
+            if (!recognition) {
+                recognition = new SpeechRecognition();
+                recognition.lang = 'tr-TR';
+                recognition.continuous = true;
+                recognition.interimResults = true;
+
+                recognition.onresult = (event) => {
+                    const lastIdx = event.results.length - 1;
+                    const spokenText = event.results[lastIdx][0].transcript.toLowerCase().trim();
+                    voiceTranscript.innerText = `Algılanan: "${spokenText}"`;
+
+                    if (!isPlaying) return;
+
+                    if (spokenText.includes('ilk') || spokenText.includes('bir')) {
+                        handlePortalClick('İlk Çağ');
+                    } else if (spokenText.includes('orta') || spokenText.includes('iki')) {
+                        handlePortalClick('Orta Çağ');
+                    } else if (spokenText.includes('yeni') || spokenText.includes('üç')) {
+                        handlePortalClick('Yeni Çağ');
+                    } else if (spokenText.includes('yakın') || spokenText.includes('dört')) {
+                        handlePortalClick('Yakın Çağ');
+                    }
+                };
+
+                recognition.onerror = (e) => {
+                    if (e.error === 'not-allowed') {
+                        isVoiceActive = false;
+                        voiceStatusBox.classList.add('hidden');
+                        micToggle.classList.remove('border-emerald-400', 'bg-emerald-500/20');
+                        showToast("⚠ Mikrofon izni verilmedi. Tarayıcıdan açarak deneyin.", false);
+                    }
+                };
+
+                recognition.onend = () => {
+                    // Aktif olduğu sürece dinlemeye devam et
+                    if (isVoiceActive) {
+                        try { recognition.start(); } catch (err) {}
+                    }
+                };
+            }
+
+            try {
+                isVoiceActive = true;
+                recognition.start();
+                voiceStatusBox.classList.remove('hidden');
+                micToggle.classList.add('border-emerald-400', 'bg-emerald-500/20');
+                showToast("🎤 Sesli komut aktif! 'İlk Çağ', 'Orta Çağ', 'Yeni Çağ' veya 'Yakın Çağ' deyin.", true);
+            } catch (err) {
+                showToast("⚠ Sesli komut başlatılamadı.", false);
+            }
+        });
+    </script>
+</body>
+</html>
